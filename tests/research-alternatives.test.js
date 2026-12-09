@@ -18,8 +18,15 @@ vm.runInNewContext(fs.readFileSync(locationConfigPath, "utf8"), locationContext,
 });
 const locationConfig = locationContext.window.WHOOSH_RESEARCH_LOCATION_CONFIG;
 
-function createSearchHarness() {
+function createSearchHarness(savedProfile = {}) {
   const elements = new Map();
+  const storedValues = new Map(Object.entries(savedProfile));
+  const classes = new Set();
+  const storage = {
+    getItem(key) { return storedValues.has(key) ? storedValues.get(key) : null; },
+    setItem(key, value) { storedValues.set(key, String(value)); },
+    removeItem(key) { storedValues.delete(key); }
+  };
   const defaultValues = {
     "journey-origin": "Halte Cawang Sentral 1, Jakarta Timur",
     "journey-destination": "halim"
@@ -34,6 +41,11 @@ function createSearchHarness() {
         scrollIntoView() {},
         focus() {},
         reportValidity() { this.reportedValidity = true; return true; },
+        checkValidity() {
+          return id === "login-email"
+            ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.value)
+            : Boolean(this.value.trim());
+        },
         hidden: id === "alternatives" || id === "information",
         innerHTML: "",
         textContent: "",
@@ -44,25 +56,36 @@ function createSearchHarness() {
   };
   const appContext = {
     document: {
-      body: { classList: { add() {}, remove() {} } },
+      body: { classList: { add(value) { classes.add(value); }, remove(value) { classes.delete(value); } } },
       addEventListener() {},
       getElementById
     },
-    sessionStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
-    window: { WHOOSH_OFFICIAL_ROUTE_DATA: data }
+    localStorage: storage,
+    window: { WHOOSH_OFFICIAL_ROUTE_DATA: data, location: { hash: "" } }
   };
   const appPath = path.join(__dirname, "..", "app.js");
   vm.runInNewContext(fs.readFileSync(appPath, "utf8"), appContext, { filename: appPath });
   ["alternatives", "information", "alternatives-status", "route-list", "source-list"].forEach(getElementById);
   return {
     elements,
+    classes,
+    storage,
+    location: appContext.window.location,
     submit() {
-    elements.get("journey-search").listeners.submit({ preventDefault() {} });
+      elements.get("journey-search").listeners.submit({ preventDefault() {} });
+    },
+    login(name, email) {
+      getElementById("login-name").value = name;
+      getElementById("login-email").value = email;
+      getElementById("login-form").listeners.submit({ preventDefault() {} });
+    },
+    logout() {
+      elements.get("profile-logout").listeners.click();
     },
     edit(id, value) {
-    const input = elements.get(id);
-    input.value = value;
-    input.listeners[id === "journey-destination" ? "change" : "input"]({ target: input });
+      const input = elements.get(id);
+      input.value = value;
+      input.listeners[id === "journey-destination" ? "change" : "input"]({ target: input });
     }
   };
 }
@@ -116,6 +139,73 @@ test("destination selector is populated from the central catalog", () => {
     assert.match(destination.innerHTML, new RegExp(station.name));
   }
   assert.match(originOptions.innerHTML, /Halte Cawang Sentral 1/);
+});
+
+test("browser login stores the profile locally and opens the application home", () => {
+  const harness = createSearchHarness();
+  harness.login("  Pengguna Lokal ", "PENGGUNA@CONTOH.ID");
+
+  assert.equal(harness.storage.getItem("whoosConnectName"), "Pengguna Lokal");
+  assert.equal(harness.storage.getItem("whoosConnectEmail"), "pengguna@contoh.id");
+  assert.equal(harness.location.hash, "#home");
+  assert.ok(harness.classes.has("authenticated"));
+  assert.equal(harness.elements.get("profile-name").textContent, "Pengguna Lokal");
+  assert.equal(harness.elements.get("profile-email").textContent, "pengguna@contoh.id");
+});
+
+test("invalid browser login is rejected without persisting profile data", () => {
+  const harness = createSearchHarness();
+  harness.login("Pengguna", "bukan-email");
+
+  assert.equal(harness.storage.getItem("whoosConnectName"), null);
+  assert.equal(harness.storage.getItem("whoosConnectEmail"), null);
+  assert.equal(harness.elements.get("login-error").hidden, false);
+  assert.equal(harness.location.hash, "");
+  assert.ok(!harness.classes.has("authenticated"));
+});
+
+test("logout removes the locally stored profile and returns to login", () => {
+  const harness = createSearchHarness();
+  harness.login("Pengguna", "pengguna@contoh.id");
+  harness.logout();
+
+  assert.equal(harness.storage.getItem("whoosConnectName"), null);
+  assert.equal(harness.storage.getItem("whoosConnectEmail"), null);
+  assert.ok(!harness.classes.has("authenticated"));
+});
+
+test("saved browser profile restores the application on reload", () => {
+  const harness = createSearchHarness({
+    whoosConnectName: "Pengguna Tersimpan",
+    whoosConnectEmail: "tersimpan@contoh.id"
+  });
+
+  assert.ok(harness.classes.has("authenticated"));
+  assert.equal(harness.elements.get("profile-name").textContent, "Pengguna Tersimpan");
+  assert.equal(harness.elements.get("profile-email").textContent, "tersimpan@contoh.id");
+});
+
+test("legacy provider module degrades cleanly when its SAW context is unavailable", () => {
+  const modulePath = path.join(__dirname, "..", "halim-comparison.js");
+  const button = { disabled: false };
+  const form = { querySelector() { return button; } };
+  const status = { textContent: "" };
+  const moduleContext = {
+    window: { WHOOSH_SAW: null },
+    document: {
+      getElementById(id) {
+        return id === "halim-route-search" ? form : status;
+      }
+    }
+  };
+
+  assert.doesNotThrow(() => vm.runInNewContext(
+    fs.readFileSync(modulePath, "utf8"),
+    moduleContext,
+    { filename: modulePath }
+  ));
+  assert.equal(button.disabled, true);
+  assert.match(status.textContent, /Modul SAW tidak berhasil dimuat/);
 });
 
 test("SAW criteria follow the four research criteria without default weights", () => {

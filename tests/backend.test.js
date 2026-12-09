@@ -754,15 +754,16 @@ test("legacy usage import is idempotent and keeps email out of login event rows"
   assert.notEqual(key, makeLegacyKey(sessions[0], 1, "Local Test", "local-test@example.invalid", loggedAt));
 });
 
-test("restored frontend uses local research data and preserves the login notice", async () => {
+test("static frontend uses local data, no backend requests, and repository-relative assets", async () => {
   const index = await fs.readFile(path.join(__dirname, "..", "index.html"), "utf8");
   const appSource = await fs.readFile(path.join(__dirname, "..", "app.js"), "utf8");
-  assert.match(index, /nama, email, dan waktu masuk Anda akan dicatat di database/i);
-  assert.ok(index.indexOf("nama, email, dan waktu masuk Anda akan dicatat di database") < index.indexOf('<script src="/app.js">'));
-  assert.match(index, /<script src="\/whoosh_connect_data_rute_resmi\.js"><\/script>/);
-  assert.match(index, /<script src="\/research-location-config\.js"><\/script>/);
-  assert.match(index, /<script src="\/app\.js"><\/script>/);
-  assert.ok(index.indexOf('<script src="/research-location-config.js">') < index.indexOf('<script src="/app.js">'));
+  const halimComparisonSource = await fs.readFile(path.join(__dirname, "..", "halim-comparison.js"), "utf8");
+  assert.match(index, /localStorage browser ini; data tidak dikirim ke server/i);
+  assert.match(index, /bukan autentikasi aman/i);
+  assert.match(index, /<script src="\.\/whoosh_connect_data_rute_resmi\.js"><\/script>/);
+  assert.match(index, /<script src="\.\/research-location-config\.js"><\/script>/);
+  assert.match(index, /<script src="\.\/app\.js"><\/script>/);
+  assert.ok(index.indexOf('<script src="./research-location-config.js">') < index.indexOf('<script src="./app.js">'));
   assert.match(index, /family=DM\+Sans/);
   assert.match(index, /family=Manrope/);
   assert.match(index, /<header class="topbar">/);
@@ -775,8 +776,9 @@ test("restored frontend uses local research data and preserves the login notice"
   assert.match(appSource, /https:\/\/unpkg\.com\/leaflet@1\.9\.4\/dist\/leaflet\.js/);
   assert.match(appSource, /script\.integrity = "sha256-20nQCchB9co0qIjJZRGuk2\/Z9VM\+kNiyxNV1lvTlZBo="/);
   assert.doesNotMatch(appSource, /leaflet\.polyline|L\.polyline|routing-machine/i);
-  assert.match(appSource, /fetch\("\/api\/login"/);
-  assert.doesNotMatch(appSource, /fetch\(["']https?:\/\/localhost/);
+  assert.match(appSource, /localStorage\.setItem\("whoosConnectName"/);
+  assert.doesNotMatch(appSource, /fetch\s*\(/);
+  assert.doesNotMatch(halimComparisonSource, /fetch\s*\(/);
   assert.match(index, /leaflet@1\.9\.4\/dist\/leaflet\.css/);
   assert.doesNotMatch(index, /route-saw\.js|halim-comparison\.js|kcic-search-form|journey-map|<section class="hero"/i);
 });

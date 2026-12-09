@@ -7,6 +7,7 @@
   const weightInputs = document.getElementById("halim-weight-inputs");
   const searchStatus = document.getElementById("halim-search-status");
   const STORAGE_KEY = "whoosConnectHalimAlternatives";
+  const PROVIDER_SEARCH_UNAVAILABLE = "Pencarian rute provider memerlukan backend dan tidak tersedia pada versi statis GitHub Pages.";
   const evidenceTypes = [
     ["official", "Resmi"],
     ["observed", "Hasil observasi"],
@@ -23,7 +24,7 @@
   let providerRoutes = [];
   let storedAlternatives = {};
   let storageError = "";
-  let searchError = "";
+  let searchError = PROVIDER_SEARCH_UNAVAILABLE;
 
   if (!saw) {
     document.getElementById("halim-saw-status").textContent = "Modul SAW tidak berhasil dimuat.";
@@ -405,7 +406,7 @@
     renderSaw();
   }
 
-  form.addEventListener("submit", async event => {
+  form.addEventListener("submit", event => {
     event.preventDefault();
     const destination = destinationInput.value.trim();
     if (!destination) {
@@ -414,32 +415,10 @@
       return;
     }
     loadDestinationAlternatives();
-    searchStatus.textContent = `Mencari rute nyata dari Stasiun Halim ke ${destination}…${storageError ? ` ${storageError}` : ""}`;
-    searchError = "";
+    searchStatus.textContent = `${PROVIDER_SEARCH_UNAVAILABLE} Data rute tidak dibuat atau diisi otomatis.${storageError ? ` ${storageError}` : ""}`;
+    searchError = PROVIDER_SEARCH_UNAVAILABLE;
     providerRoutes = [];
     renderProviderRoutes();
-    const departureValue = document.getElementById("halim-departure").value;
-    const departureTime = departureValue ? new Date(departureValue).toISOString() : "";
-    try {
-      const response = await fetch("/api/halim/routes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ destination, departureTime })
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Pencarian rute dari Halim gagal.");
-      providerRoutes = Array.isArray(data.routes) ? data.routes : [];
-      searchError = data.warnings?.join(" ") || "";
-      renderProviderRoutes();
-      searchStatus.textContent = providerRoutes.length
-        ? `${providerRoutes.length} rute provider ditemukan. Semua hasil provider ditandai simulasi; rute tidak ditambah jika layanan tidak mengembalikannya.${providerRoutes.length < 3 ? ` Baru tersedia ${providerRoutes.length} dari tiga slot; lengkapi slot lain dengan sumber data nyata.` : ""} ${searchError} ${storageError}`
-        : `Belum ada rute provider untuk tujuan ini. ${searchError} ${storageError}`;
-    } catch (error) {
-      searchError = error.message;
-      providerRoutes = [];
-      renderProviderRoutes();
-      searchStatus.textContent = `Pencarian gagal: ${error.message} ${storageError}`;
-    }
   });
 
   alternativesList.addEventListener("input", event => {
@@ -503,5 +482,5 @@
   storedAlternatives = readStoredAlternatives();
   renderProviderRoutes();
   loadDestinationAlternatives();
-  if (storageError) searchStatus.textContent = storageError;
+  searchStatus.textContent = storageError || PROVIDER_SEARCH_UNAVAILABLE;
   })();

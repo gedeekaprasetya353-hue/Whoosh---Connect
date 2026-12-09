@@ -19,10 +19,12 @@ function escapeHtml(value) {
   })[character]);
 }
 
-function enterApp(name, email) {
+function enterApp(name, email, persist = true) {
+  if (persist) {
+    localStorage.setItem("whoosConnectName", name);
+    localStorage.setItem("whoosConnectEmail", email);
+  }
   document.body.classList.add("authenticated");
-  sessionStorage.setItem("whoosConnectName", name);
-  sessionStorage.setItem("whoosConnectEmail", email);
   profileName.textContent = name;
   profileEmail.textContent = email;
   profileAvatar.textContent = name.trim().charAt(0).toUpperCase() || "W";
@@ -47,26 +49,27 @@ document.addEventListener("keydown", event => {
   if (event.key === "Escape") closeProfileMenu();
 });
 
-loginForm.addEventListener("submit", async event => {
+loginForm.addEventListener("submit", event => {
   event.preventDefault();
   const name = document.getElementById("login-name").value.trim();
-  const email = document.getElementById("login-email").value.trim().toLowerCase();
-  if (!name || !email) return;
+  const emailInput = document.getElementById("login-email");
+  const email = emailInput.value.trim().toLowerCase();
+  if (!name || !email || !emailInput.checkValidity()) {
+    loginError.textContent = "Masukkan nama dan alamat email yang valid.";
+    loginError.hidden = false;
+    loginForm.reportValidity();
+    return;
+  }
 
   loginButton.disabled = true;
   loginButton.textContent = "Memproses…";
   loginError.hidden = true;
   try {
-    const response = await fetch("/api/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, email })
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || "Login belum berhasil.");
-    enterApp(result.name, result.email);
+    enterApp(name, email);
+    window.location.hash = "#home";
+    document.getElementById("home").scrollIntoView({ behavior: "smooth" });
   } catch (error) {
-    loginError.textContent = error.message;
+    loginError.textContent = `Sesi tidak dapat disimpan di browser ini: ${error.message}`;
     loginError.hidden = false;
   } finally {
     loginButton.disabled = false;
@@ -75,8 +78,8 @@ loginForm.addEventListener("submit", async event => {
 });
 
 document.getElementById("profile-logout").addEventListener("click", () => {
-  sessionStorage.removeItem("whoosConnectName");
-  sessionStorage.removeItem("whoosConnectEmail");
+  localStorage.removeItem("whoosConnectName");
+  localStorage.removeItem("whoosConnectEmail");
   closeProfileMenu();
   document.body.classList.remove("authenticated");
   document.getElementById("login-name").value = "";
@@ -85,9 +88,14 @@ document.getElementById("profile-logout").addEventListener("click", () => {
   document.getElementById("login-name").focus();
 });
 
-const savedName = sessionStorage.getItem("whoosConnectName");
-const savedEmail = sessionStorage.getItem("whoosConnectEmail");
-if (savedName && savedEmail) enterApp(savedName, savedEmail);
+try {
+  const savedName = localStorage.getItem("whoosConnectName");
+  const savedEmail = localStorage.getItem("whoosConnectEmail");
+  if (savedName && savedEmail) enterApp(savedName, savedEmail, false);
+} catch (error) {
+  loginError.textContent = `Sesi lokal tidak dapat dibaca: ${error.message}`;
+  loginError.hidden = false;
+}
 
 function formatCurrency(value) {
   if (!Number.isFinite(value)) return "Belum tersedia";
